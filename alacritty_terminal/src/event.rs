@@ -3,7 +3,7 @@ use std::fmt::{self, Debug, Formatter};
 use std::sync::Arc;
 
 use crate::term::ClipboardType;
-use crate::vte::ansi::Rgb;
+use crate::vte::ansi::{Osc133Command, Rgb};
 
 /// Terminal event.
 ///
@@ -58,6 +58,9 @@ pub enum Event {
     /// On Unix, this is the raw wait status from `waitpid()`. Use `std::os::unix::process::ExitStatusExt::from_raw()` to decode.
     /// On Windows, this is the process exit code.
     ChildExit(i32),
+
+    /// OSC 133 semantic prompt command received.
+    Osc133(Osc133Command),
 }
 
 impl Debug for Event {
@@ -76,6 +79,7 @@ impl Debug for Event {
             Event::Bell => write!(f, "Bell"),
             Event::Exit => write!(f, "Exit"),
             Event::ChildExit(code) => write!(f, "ChildExit({code})"),
+            Event::Osc133(command) => write!(f, "Osc133({command:?})"),
         }
     }
 }

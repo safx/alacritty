@@ -880,6 +880,76 @@ impl<T> Term<T> {
         }
     }
 
+    /// Scroll display to the next prompt mark in the given direction.
+    ///
+    /// Scans grid rows for cells with `Osc133CellType::Prompt` and scrolls
+    /// so that the found prompt row is near the top of the viewport.
+    /// Returns the line scrolled to, or `None` if no prompt was found.
+    pub fn scroll_to_prompt(&mut self, direction: Direction) -> Option<Line>
+    where
+        T: EventListener,
+    {
+        let display_offset = self.grid.display_offset() as i32;
+
+        // Current top-of-viewport in grid coordinates.
+        let viewport_top = Line(-display_offset);
+
+        let topmost = self.grid.topmost_line();
+        let bottommost = self.grid.bottommost_line();
+
+        match direction {
+            Direction::Left => {
+                // First, skip past any prompt lines at/above the current viewport top
+                // to exit the current prompt block.
+                let mut line = viewport_top - 1i32;
+                while line >= topmost && self.line_has_prompt(line) {
+                    line -= 1i32;
+                }
+                // Now search for the next prompt block above.
+                while line >= topmost {
+                    if self.line_has_prompt(line) {
+                        // Walk up to find the first line of this prompt block.
+                        while line - 1i32 >= topmost && self.line_has_prompt(line - 1i32) {
+                            line -= 1i32;
+                        }
+                        self.scroll_to_point(Point::new(line, Column(0)));
+                        return Some(line);
+                    }
+                    line -= 1i32;
+                }
+            },
+            Direction::Right => {
+                // First, skip past any prompt lines below the current viewport top
+                // to exit the current prompt block.
+                let mut line = viewport_top + 1i32;
+                while line <= bottommost && self.line_has_prompt(line) {
+                    line += 1i32;
+                }
+                // Now search for the next prompt block below.
+                while line <= bottommost {
+                    if self.line_has_prompt(line) {
+                        self.scroll_to_point(Point::new(line, Column(0)));
+                        return Some(line);
+                    }
+                    line += 1i32;
+                }
+            },
+        }
+
+        None
+    }
+
+    /// Check if any cell in a line has the `Prompt` cell type.
+    fn line_has_prompt(&self, line: Line) -> bool {
+        let row = &self.grid[line];
+        for col_idx in 0..self.grid.columns() {
+            if row[Column(col_idx)].cell_type() == Some(cell::Osc133CellType::Prompt) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Scroll display to point if it is outside of viewport.
     pub fn scroll_to_point(&mut self, point: Point)
     where
@@ -2268,6 +2338,28 @@ impl<T: EventListener> Handler for Term<T> {
     fn text_area_size_chars(&mut self) {
         let text = format!("\x1b[8;{};{}t", self.screen_lines(), self.columns());
         self.event_proxy.send_event(Event::PtyWrite(text));
+    }
+
+    #[inline]
+    fn handle_osc133(&mut self, command: ansi::Osc133Command) {
+        match &command {
+            ansi::Osc133Command::FreshLine => {},
+            ansi::Osc133Command::FreshLineAndStartPrompt { .. }
+            | ansi::Osc133Command::MarkEndOfCommandWithFreshLine { .. }
+            | ansi::Osc133Command::StartPrompt(_) => {
+                self.grid.cursor.template.set_cell_type(cell::Osc133CellType::Prompt);
+            },
+            ansi::Osc133Command::MarkEndOfPromptAndStartOfInputUntilNextMarker
+            | ansi::Osc133Command::MarkEndOfPromptAndStartOfInputUntilEndOfLine => {
+                self.grid.cursor.template.set_cell_type(cell::Osc133CellType::Input);
+            },
+            ansi::Osc133Command::MarkEndOfInputAndStartOfOutput { .. } => {
+                self.grid.cursor.template.set_cell_type(cell::Osc133CellType::Output);
+            },
+            ansi::Osc133Command::CommandStatus { .. } => {},
+        }
+
+        self.event_proxy.send_event(Event::Osc133(command));
     }
 }
 

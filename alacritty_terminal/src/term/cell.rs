@@ -36,6 +36,15 @@ bitflags! {
     }
 }
 
+/// Semantic cell type set by OSC 133 escape sequences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum Osc133CellType {
+    Prompt,
+    Input,
+    Output,
+}
+
 /// Counter for hyperlinks without explicit ID.
 static HYPERLINK_ID_SUFFIX: AtomicU32 = AtomicU32::new(0);
 
@@ -126,6 +135,7 @@ pub struct CellExtra {
     zerowidth: Vec<char>,
     underline_color: Option<Color>,
     hyperlink: Option<Hyperlink>,
+    cell_type: Option<Osc133CellType>,
 }
 
 /// Content and attributes of a single cell in the terminal grid.
@@ -183,7 +193,11 @@ impl Cell {
             && self
                 .extra
                 .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.hyperlink.is_none())
+                .is_none_or(|extra| {
+                    extra.zerowidth.is_empty()
+                        && extra.hyperlink.is_none()
+                        && extra.cell_type.is_none()
+                })
         {
             self.extra = None;
         } else {
@@ -204,7 +218,11 @@ impl Cell {
             && self
                 .extra
                 .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.underline_color.is_none());
+                .is_none_or(|extra| {
+                    extra.zerowidth.is_empty()
+                        && extra.underline_color.is_none()
+                        && extra.cell_type.is_none()
+                });
 
         if should_drop {
             self.extra = None;
@@ -218,6 +236,18 @@ impl Cell {
     #[inline]
     pub fn hyperlink(&self) -> Option<Hyperlink> {
         self.extra.as_ref()?.hyperlink.clone()
+    }
+
+    /// Set the semantic cell type (from OSC 133).
+    pub fn set_cell_type(&mut self, cell_type: Osc133CellType) {
+        let extra = self.extra.get_or_insert(Default::default());
+        Arc::make_mut(extra).cell_type = Some(cell_type);
+    }
+
+    /// Semantic cell type stored in this cell.
+    #[inline]
+    pub fn cell_type(&self) -> Option<Osc133CellType> {
+        self.extra.as_ref()?.cell_type
     }
 }
 
